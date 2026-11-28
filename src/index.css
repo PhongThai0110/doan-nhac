@@ -1,0 +1,60 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  @apply bg-night-800 text-ink font-sans antialiased;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+@layer components {
+  .panel {
+    @apply rounded-2xl border border-white/[.07] bg-night-700;
+  }
+  .btn {
+    @apply inline-flex h-12 items-center justify-center gap-2 rounded-xl px-5 text-[15px] font-bold transition-colors
+      focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coral
+      disabled:cursor-not-allowed disabled:opacity-40 select-none;
+  }
+  .btn-primary {
+    @apply btn bg-coral text-white hover:bg-coral-400;
+  }
+  .btn-light {
+    @apply btn bg-ink text-night-800 hover:bg-white;
+  }
+  .btn-ghost {
+    @apply btn border border-white/10 bg-transparent text-ink hover:bg-white/[.06];
+  }
+  .btn-good {
+    @apply btn bg-good text-night-900 hover:brightness-105;
+  }
+  .icon-btn {
+    @apply inline-flex h-10 w-10 items-center justify-center rounded-full text-ink-muted transition-colors
+      hover:bg-white/[.07] hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-coral;
+  }
+  .label {
+    @apply text-xs font-semibold uppercase tracking-[.12em] text-ink-faint;
+  }
+}
+
+.scroll-thin::-webkit-scrollbar {
+  width: 6px;
+}
+.scroll-thin::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+  border-radius: 6px;
+}
