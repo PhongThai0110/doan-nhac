@@ -1,0 +1,45 @@
+# Kiểm tra video hằng tuần: video bị gỡ, bị chặn nhúng, (tuỳ chọn) lượt xem dưới ngưỡng / bị chặn ở VN,
+# và (tuỳ chọn) báo lỗi người chơi gửi lên Supabase. Có vấn đề → mở hoặc cập nhật issue "Báo cáo video hằng tuần".
+# Tuỳ chọn (Settings → Secrets and variables → Actions):
+#   secret YT_API_KEY            – khoá YouTube Data API v3 (miễn phí trên Google Cloud Console)
+#   variable SUPABASE_URL        – giống bước bật bảng xếp hạng
+#   secret SUPABASE_SERVICE_KEY  – khoá "service_role" của Supabase (chỉ để đọc báo lỗi, KHÔNG đưa vào web)
+name: Kiểm tra video hằng tuần
+
+on:
+  schedule:
+    - cron: '7 1 * * 1' # 08:07 sáng thứ Hai giờ Việt Nam
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - id: check
+        run: node scripts/check_videos.mjs video-report.md
+        env:
+          YT_API_KEY: ${{ secrets.YT_API_KEY }}
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+      - name: Ghi báo cáo vào trang tóm tắt
+        run: cat video-report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Mở / cập nhật issue
+        if: steps.check.outputs.problems != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh label create video-check --color FF5A36 --description "Báo cáo kiểm tra video tự động" 2>/dev/null || true
+          num=$(gh issue list --label video-check --state open --json number --jq '.[0].number')
+          if [ -n "$num" ]; then
+            gh issue comment "$num" --body-file video-report.md
+          else
+            gh issue create --title "Báo cáo video hằng tuần" --label video-check --body-file video-report.md
+          fi

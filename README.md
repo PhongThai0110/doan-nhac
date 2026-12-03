@@ -25,7 +25,18 @@ src/
   lib/search.js            tìm không dấu / Hán-Hàn-Nhật / Romaji-Pinyin
   lib/game.js              chọn bài, bài hôm nay theo ngày, thống kê, chia sẻ
   lib/constants.js         mốc 1-2-4-7-11-16s, điểm 100-80-60-40-25-15
-  components/              Lobby, PreRound, Game, Reveal, Summary, ui, icons (SVG nét mảnh)
+  lib/films.js             chế độ Đoán phim (kho phim, chọn phim, gợi ý dần)
+  lib/themes.js            bộ chủ đề (ca sĩ, thể loại phim, đạo diễn)
+  lib/challenge.js         link thách đấu (#c=…)
+  lib/shareImage.js        vẽ ảnh kết quả PNG bằng canvas
+  lib/history.js           lịch sử ván + tổng hợp cho trang Thống kê
+  lib/online.js            bảng xếp hạng + báo lỗi qua Supabase (tuỳ chọn)
+  lib/pwa.js               cài như ứng dụng (service worker + nút Cài)
+  components/              Lobby, PreRound, Game, Reveal, Summary, ShareSheet, PartySetup,
+                           ThemePicker, StatsPage, Leaderboard, ReportModal, ChallengeIntro, ui, icons
+public/                    favicon, icon PWA, manifest.webmanifest, sw.js
+scripts/                   build_films.py (+ films_jp/kr/cn.py), check_videos.mjs
+supabase/schema.sql        bảng scores + reports cho bảng xếp hạng / báo lỗi
 ```
 
 ## Kho nhạc và cách kiểm chứng
@@ -85,6 +96,64 @@ Thiết kế tham khảo Songless (lessgames.com/songless) và Bandle (bandle.ap
 
 8 bài trong phim được thêm vào khu vực Nhật Bản (trường `collection: "Cosmic Princess Kaguya!"`). Đây là **ngoại lệ ngưỡng 50M** vì là phim mới; video lấy từ kênh chính thức 『超かぐや姫 ! 』公式:
 Ex-Otogibanashi, Remember, Hoshi Furu Umi (星降る海), Watashi wa, Watashi no Koto ga Suki. (私は、わたしの事が好き。), World is Mine (CPK! Remix), Reply, ray (Cosmic Princess Kaguya! Version), Shunkan, Symphony. (瞬間、シンフォニー。). Gõ "kaguya" trong ô tìm kiếm để thấy cả 8 bài.
+
+## Chế độ "Đoán phim" (nghe OST → đoán tên phim)
+
+Chọn tab **Đoán phim** ở sảnh. Luật giống đoán bài (6 mốc 1/2/4/7/11/16 giây, điểm 100 → 15), khác ở chỗ:
+
+- **Kho phim** có 5 nhóm chọn riêng hoặc gộp (như chọn khu vực bài hát): **Việt Nam**, **Nhật · Người đóng**, **Nhật · Anime**, **Hàn Quốc**, **Trung Quốc** (gồm cả phim Đài Loan, giống khu vực Trung Quốc của chế độ bài hát). Phim trong ván được chia đều giữa các nhóm đã chọn; "Phim hôm nay" cố định theo ngày + tổ hợp nhóm (lưu ở `dn_fgroups`).
+- **Đáp án là tên phim**, gõ có dấu/không dấu hoặc tên tiếng Anh đều được (vd. "mat biec", "Dreamy Eyes"); phim Nhật/Hàn nhận cả tên Việt, Romaji/tiếng Anh và tên gốc (vd. "thanh guom diet quy", "kimetsu", "鬼滅の刃", "hau due mat troi", "Descendants of the Sun", "태양의 후예"). Ô tìm kiếm cố ý **không** tìm theo tên bài OST, năm hay tên đạo diễn (để các gợi ý không làm lộ đáp án).
+- **Ô vàng** = đoán sai phim nhưng **cùng đạo diễn**.
+- **Gợi ý dần** từ lần sai thứ 2: thể loại → năm (lần 3) → đạo diễn (lần 4); "Bỏ qua" cũng tính là một lần sai. Sửa mốc ở `HINT_FROM` trong `src/lib/films.js`.
+- Mỗi lượt lấy ngẫu nhiên 1 bài OST của phim; **mỗi phim có xác suất ngang nhau**, một ván không có 2 phim cùng đạo diễn, tránh 60 phim vừa gặp.
+- Thống kê lưu riêng (`dn_fstats`), "Phim hôm nay" cố định theo ngày.
+
+Kho phim nằm ở `src/data/films.json` và được tạo bằng `python3 scripts/build_films.py` (dữ liệu phim Nhật ở `scripts/films_jp.py`, phim Hàn ở `scripts/films_kr.py`, phim Trung ở `scripts/films_cn.py`); thêm phim thì sửa script rồi chạy lại. Hiện có 190 phim / 275 bài OST (đối chiếu lượt xem ngày 28/11/2026, đều cho phép phát nhúng; bài có sẵn được dùng trong phim cũng tính là OST):
+
+| Nhóm | Phim | Bài OST | Tiêu chí |
+|---|---|---|---|
+| Việt Nam | 59 (điện ảnh 42, truyền hình 9, web drama 7, hoạt hình 1) | 87 | từ 2014, OST > 3 triệu lượt xem |
+| Nhật · Người đóng | 32 (drama 23, điện ảnh 9) | 35 | từ 2010, OST > 20 triệu |
+| Nhật · Anime | 46 (anime TV 32, anime điện ảnh 14) | 72 | từ 2010 (theo năm bắt đầu phát sóng), OST > 20 triệu |
+| Hàn Quốc | 32 (drama 31, điện ảnh 1) | 53 | từ 2010, OST > 20 triệu, chỉ tính video của kênh chính thức (hãng/nghệ sĩ/Topic) |
+| Trung Quốc (gồm Đài Loan) | 21 (điện ảnh 11, truyền hình 10) | 28 | từ 2010, OST > 20 triệu, chỉ tính kênh chính thức |
+
+Phim Nhật nhiều mùa/phần được gộp làm 1 mục (vd. Thanh Gươm Diệt Quỷ gồm cả bài của Mugen Train); dùng năm bắt đầu nên Naruto Shippuden (2007) không có trong kho. Phim điện ảnh Hàn hiếm khi có bài OST đạt ngưỡng nên nhóm Hàn gần như toàn drama (chỉ có Ditto/동감 2022); Hotel Del Luna không có video OST chính thức nào trên 20 triệu nên chưa có. Phim Trung: tên phim theo tên Việt phổ biến, đạo diễn ghi theo Hán Việt (vd. Cửu Bả Đao, Cù Hữu Ninh); nhiều phim đình đám (Hoa Thiên Cốt, Diên Hi Công Lược, Lang Gia Bảng, Hidden Love…) không có video OST chính thức đạt 20 triệu trên YouTube nên chưa có.
+Các trường hợp cần lưu ý (trường `note`): "Lạc Nhau Có Phải Muôn Đời" chưa xác nhận là OST chính thức của Chờ Em Đến Ngày Mai; "Tiếng Sét Trong Mưa" sát ngưỡng; Gia Đình Là Số 1, Liên và Đạt, Ao no Hako, Asa ga Kita, Rikokatsu, Hanbun Aoi chưa rõ đạo diễn (không có ô vàng); 5 web drama của FAPtv ghi chung đạo diễn là "Ê-kíp FAPtv".
+
+## Tính năng chơi cùng bạn bè & tiện ích
+
+- **Link thách đấu**: cuối ván bấm *Chia sẻ → Gửi link*. Cả bộ bài/phim và kết quả của bạn nằm gọn trong phần `#c=…` của link (không cần máy chủ). Bạn bè mở link → chơi đúng bộ đó, đúng thứ tự → màn tổng kết so từng lượt và báo thắng/thua.
+- **Ảnh kết quả**: *Chia sẻ* tạo ảnh PNG 1080px (điểm, ô màu từng lượt, tên bài/phim — có thể tắt để không lộ đáp án). Điện thoại mở thẳng bảng chia sẻ (Zalo, Messenger…), máy tính thì tải ảnh về.
+- **Chơi nhóm**: 2–4 người chuyền tay một máy, mỗi người 2/3/5 lượt; trước mỗi lượt hiện "Chuyền máy cho …" và chờ người đó bấm *Sẵn sàng*. Cuối ván có bảng xếp hạng và ảnh bảng điểm. Ván chơi nhóm không tính vào thống kê cá nhân.
+- **Theo chủ đề**: bài hát — mọi ca sĩ có từ 6 bài trở lên, hoặc tự chọn một/nhiều ca sĩ; phim — theo thể loại (Anime điện ảnh, Drama Hàn, Phim chiếu rạp Việt…) hoặc theo đạo diễn có từ 3 phim (Makoto Shinkai, Lee Eung-bok, Trấn Thành…).
+- **Độ khó**: *Dễ* chỉ lấy 40% bài/phim nhiều lượt xem nhất **của từng khu vực** (phim phát bài OST nổi tiếng nhất), *Khó* lấy nửa ít lượt xem hơn, *Thường* trộn tất cả. So trong từng khu vực vì lượt xem V-Pop và K-Pop/US-UK chênh nhau rất xa. Áp dụng cho chơi một mình và chơi nhóm (không áp dụng cho Bài/Phim hôm nay).
+- **Thống kê của bạn** (sảnh → *Thống kê*): số lượt, tỉ lệ đúng, thời gian TB, kỷ lục ván 5/8/10, biểu đồ số giây đoán ra, tỉ lệ đúng theo khu vực/nhóm phim, ca sĩ/đạo diễn bạn giỏi nhất, bài/phim hay sai nhất. Dữ liệu nằm trong trình duyệt (localStorage).
+- **Báo lỗi bài/phim**: nút *Báo lỗi* ở màn đáp án (và khi nhạc không phát được). Có Supabase → lưu vào bảng `reports`; chưa có → mở trang tạo Issue GitHub điền sẵn (người báo cần tài khoản GitHub).
+- **Cài như ứng dụng (PWA)**: Chrome/Edge/Android hiện nút *Cài ứng dụng* ở sảnh; iPhone: Safari → Chia sẻ → *Thêm vào MH chính*. Service worker chỉ lưu giao diện, nhạc vẫn cần mạng.
+- **Tìm phim** không còn tìm theo tên đạo diễn (cũng như năm và tên bài OST), để gợi ý "Đạo diễn" không làm lộ đáp án.
+
+## Bảng xếp hạng online (tuỳ chọn, Supabase miễn phí)
+
+Chưa cấu hình thì web vẫn chạy bình thường, chỉ ẩn mục *Bảng xếp hạng*.
+
+1. Tạo tài khoản và project tại https://supabase.com (gói Free).
+2. Vào **SQL Editor → New query**, dán toàn bộ `supabase/schema.sql`, bấm **Run**.
+3. Vào **Project Settings → API**, chép **Project URL** và khoá **anon public**.
+4. GitHub repo → **Settings → Secrets and variables → Actions → tab Variables** → tạo `SUPABASE_URL` và `SUPABASE_ANON_KEY`. Lần đẩy code tiếp theo, workflow deploy sẽ build kèm 2 biến này.
+   (Chạy trên máy: chép `.env.example` thành `.env.local` rồi điền.)
+
+Bảng có 2 phạm vi: **Bài/Phim hôm nay** (theo ngày giờ Việt Nam và đúng tổ hợp kho, vì mỗi tổ hợp có bài hôm nay riêng) và **7 ngày qua** cho ván chơi một mình 5/8/10 lượt. Ván theo chủ đề, chơi nhóm và thách đấu không gửi điểm. Máy chủ kiểm tra điểm phải khớp kết quả từng lượt và chỉ nhận điểm của ngày hôm nay, nhưng vì là web tĩnh nên người rành kỹ thuật vẫn có thể gửi điểm giả — muốn chặt hơn cần thêm đăng nhập. Xoá tên/điểm không phù hợp trong **Table Editor → scores**.
+
+## Kiểm tra video hằng tuần (GitHub Actions)
+
+Workflow `.github/workflows/check-videos.yml` chạy 8:07 sáng thứ Hai (giờ VN) và có thể bấm chạy tay ở tab **Actions → Kiểm tra video hằng tuần → Run workflow**. Script `scripts/check_videos.mjs` kiểm tra toàn bộ ~1.050 video:
+
+- luôn có: video còn tồn tại và còn cho phép nhúng (YouTube oEmbed, không cần khoá);
+- nếu thêm secret `YT_API_KEY` (YouTube Data API v3, miễn phí trên Google Cloud Console): lượt xem dưới ngưỡng, video riêng tư, bị chặn xem tại Việt Nam;
+- nếu thêm variable `SUPABASE_URL` + secret `SUPABASE_SERVICE_KEY` (khoá *service_role*, chỉ dùng ở đây, không đưa vào web): kèm danh sách báo lỗi người chơi đang mở.
+
+Có vấn đề → tự mở (hoặc bình luận vào) issue **"Báo cáo video hằng tuần"** gắn nhãn `video-check`; kết quả cũng hiện ở trang tóm tắt của lần chạy. Lưu ý: GitHub tạm dừng lịch chạy của repo không có hoạt động trong 60 ngày, khi đó vào tab Actions bật lại.
 
 ## Cách chọn bài (xác suất)
 

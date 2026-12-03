@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { engine, useEngine } from '../lib/audioEngine'
 import { AUTOPLAY_ON_UNLOCK, MAX_SECONDS, POINTS, STEPS, fmtTime } from '../lib/constants'
+import { filmHints, filmIndex, hintsShown, sameDirector } from '../lib/films'
 import { ALL_SONGS, sameArtist } from '../lib/game'
 import { buildIndex, normalize, searchSongs } from '../lib/search'
-import { IconFlag, IconPause, IconPlay, IconSearch, IconSkip, IconX } from './icons'
+import { IconFlag, IconLock, IconPause, IconPlay, IconSearch, IconSkip, IconX } from './icons'
 import { Spinner } from './ui'
 
 const searchIndex = buildIndex(ALL_SONGS)
 const pct = (s) => `${(s / MAX_SECONDS) * 100}%`
+// Dòng phụ: ca sĩ (bài hát) hoặc năm · thể loại (phim)
+const subOf = (item) => item.artist ?? `${item.year} · ${item.type}`
 
 /* ---------- Thanh chạy nhạc 0:00 – 0:16, 6 phân đoạn + mốc chỉ vị trí ---------- */
 function Timeline({ unlocked, elapsed, playing }) {
@@ -68,7 +71,7 @@ function GuessRows({ guesses, step }) {
               {g && g.type !== 'skip' && (
                 <>
                   <span className="font-semibold">{g.song.title}</span>
-                  <span className="text-ink-muted"> · {g.song.artist}</span>
+                  <span className="text-ink-muted"> · {subOf(g.song)}</span>
                 </>
               )}
             </span>
@@ -81,19 +84,19 @@ function GuessRows({ guesses, step }) {
 }
 
 /* ---------- Ô tìm kiếm + autocomplete ---------- */
-function GuessInput({ query, setQuery, selected, setSelected, onSubmit, triedIds, shake }) {
+function GuessInput({ index, kind, query, setQuery, selected, setSelected, onSubmit, triedIds, shake }) {
   const [open, setOpen] = useState(false)
   const [hi, setHi] = useState(0)
   const inputRef = useRef(null)
   const blurTimer = useRef(null)
-  const results = useMemo(() => searchSongs(searchIndex, query, 30), [query])
+  const results = useMemo(() => searchSongs(index, query, 30), [index, query])
   const openList = () => {
     clearTimeout(blurTimer.current)
     setOpen(true)
   }
   const choose = (song) => {
     setSelected(song)
-    setQuery(`${song.title} - ${song.artist}`)
+    setQuery(kind === 'film' ? `${song.title} (${song.year})` : `${song.title} - ${song.artist}`)
     setOpen(false)
   }
   const onKey = (e) => {
@@ -120,7 +123,7 @@ function GuessInput({ query, setQuery, selected, setSelected, onSubmit, triedIds
           role="listbox"
           className="scroll-thin absolute bottom-full left-0 right-0 z-30 mb-2 max-h-72 overflow-y-auto rounded-xl border border-white/10 bg-night-600 p-1 shadow-2xl"
         >
-          {results.length === 0 && <li className="px-3 py-3 text-sm text-ink-muted">Không tìm thấy bài nào</li>}
+          {results.length === 0 && <li className="px-3 py-3 text-sm text-ink-muted">{kind === 'film' ? 'Không tìm thấy phim nào' : 'Không tìm thấy bài nào'}</li>}
           {results.map((s, i) => {
             const tried = triedIds.has(s.id)
             return (
@@ -142,7 +145,7 @@ function GuessInput({ query, setQuery, selected, setSelected, onSubmit, triedIds
                   )}
                 </div>
                 <div className="truncate text-xs text-ink-muted">
-                  {s.artist}
+                  {subOf(s)}
                   {tried && <span className="text-bad"> · đã đoán</span>}
                 </div>
               </li>
@@ -168,8 +171,8 @@ function GuessInput({ query, setQuery, selected, setSelected, onSubmit, triedIds
           onFocus={openList}
           onBlur={() => (blurTimer.current = setTimeout(() => setOpen(false), 120))}
           onKeyDown={onKey}
-          placeholder="Biết bài này? Gõ tên bài hoặc ca sĩ..."
-          aria-label="Tên bài hát"
+          placeholder={kind === 'film' ? 'Biết phim nào? Gõ tên phim...' : 'Biết bài này? Gõ tên bài hoặc ca sĩ...'}
+          aria-label={kind === 'film' ? 'Tên phim' : 'Tên bài hát'}
           className="h-full w-full bg-transparent text-[15px] font-medium text-ink placeholder:text-ink-faint focus:outline-none"
           autoComplete="off"
           spellCheck={false}
@@ -192,8 +195,41 @@ function GuessInput({ query, setQuery, selected, setSelected, onSubmit, triedIds
   )
 }
 
+/* ---------- Gợi ý dần (chế độ phim) ---------- */
+function HintBar({ film, misses }) {
+  const shown = hintsShown(misses)
+  return (
+    <div className="grid w-full grid-cols-3 gap-1.5" aria-label="Gợi ý">
+      {filmHints(film).map((h, i) => {
+        const open = i < shown
+        return (
+          <div
+            key={h.label}
+            className={`min-w-0 rounded-xl border px-2.5 py-2 text-center transition-colors ${
+              open ? 'animate-rise border-coral/40 bg-coral/[.08]' : 'border-white/[.06] bg-night-700/50'
+            }`}
+          >
+            <div className="text-[10px] font-bold uppercase tracking-wider text-ink-faint">{h.label}</div>
+            {open ? (
+              <div className="mt-0.5 truncate text-[13px] font-bold text-ink" title={h.value}>
+                {h.value}
+              </div>
+            ) : (
+              <div className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-medium text-ink-faint">
+                <IconLock size={11} /> sau lần sai {i + 2}
+              </div>
+            )}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
 /* ---------- Màn chơi chính ---------- */
-export default function Game({ song, onFinish, onEnd }) {
+export default function Game({ song, kind = 'song', onFinish, onEnd, onReport }) {
+  const isFilm = kind === 'film'
+  const index = isFilm ? filmIndex : searchIndex
   const audio = useEngine()
   const [step, setStep] = useState(0)
   const [guesses, setGuesses] = useState([])
@@ -229,7 +265,7 @@ export default function Game({ song, onFinish, onEnd }) {
   const submit = () => {
     let pick = selected
     if (!pick) {
-      const r = searchSongs(searchIndex, query, 2)
+      const r = searchSongs(index, query, 2)
       if (r.length === 1) pick = r[0]
     }
     if (!pick) {
@@ -237,8 +273,11 @@ export default function Game({ song, onFinish, onEnd }) {
       setTimeout(() => setShake(false), 400)
       return
     }
-    if (pick.id === song.id) finish([...guesses, { type: 'correct', song: pick }], step)
-    else advance({ type: sameArtist(pick, song) ? 'artist' : 'wrong', song: pick })
+    const answerId = isFilm ? song.film.id : song.id
+    // Ô vàng: đúng ca sĩ (đoán bài) / cùng đạo diễn (đoán phim)
+    const near = isFilm ? sameDirector(pick, song.film) : sameArtist(pick, song)
+    if (pick.id === answerId) finish([...guesses, { type: 'correct', song: pick }], step)
+    else advance({ type: near ? 'artist' : 'wrong', song: pick })
   }
 
   const loading = audio.status === 'loading' || audio.status === 'idle'
@@ -261,7 +300,17 @@ export default function Game({ song, onFinish, onEnd }) {
         </button>
         <p className="text-sm text-ink-muted">
           {audio.status === 'error' ? (
-            'Không phát được bài này — hãy bỏ qua'
+            <>
+              Không phát được bài này — hãy bỏ qua
+              {onReport && (
+                <>
+                  {' · '}
+                  <button className="font-semibold text-ink underline underline-offset-2" onClick={onReport}>
+                    báo lỗi
+                  </button>
+                </>
+              )}
+            </>
           ) : loading ? (
             'Đang tải nhạc…'
           ) : (
@@ -277,7 +326,11 @@ export default function Game({ song, onFinish, onEnd }) {
         )}
       </div>
 
+      {isFilm && <HintBar film={song.film} misses={guesses.length} />}
+
       <GuessInput
+        index={index}
+        kind={kind}
         query={query}
         setQuery={setQuery}
         selected={selected}

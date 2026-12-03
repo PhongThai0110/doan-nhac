@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { engine, useEngine } from '../lib/audioEngine'
 import { POINTS, STEPS, regionInfo } from '../lib/constants'
 import { IconHelp, IconHome, IconMute, IconVolume, IconX } from './icons'
@@ -88,15 +89,24 @@ export function Toast({ text }) {
   )
 }
 
-const LEGEND = [
-  { color: 'bg-bad', text: 'Sai bài, sai ca sĩ' },
-  { color: 'bg-warn', text: 'Đúng ca sĩ nhưng sai bài' },
-  { color: 'bg-good', text: 'Đoán đúng' },
-  { color: 'bg-white/25', text: 'Bỏ qua' },
-]
+const LEGEND = {
+  song: [
+    { color: 'bg-bad', text: 'Sai bài, sai ca sĩ' },
+    { color: 'bg-warn', text: 'Đúng ca sĩ nhưng sai bài' },
+    { color: 'bg-good', text: 'Đoán đúng' },
+    { color: 'bg-white/25', text: 'Bỏ qua' },
+  ],
+  film: [
+    { color: 'bg-bad', text: 'Sai phim' },
+    { color: 'bg-warn', text: 'Sai phim nhưng cùng đạo diễn' },
+    { color: 'bg-good', text: 'Đoán đúng phim' },
+    { color: 'bg-white/25', text: 'Bỏ qua' },
+  ],
+}
 
-export function HelpModal({ open, onClose }) {
+export function HelpModal({ open, kind = 'song', onClose }) {
   if (!open) return null
+  const isFilm = kind === 'film'
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4" onClick={onClose}>
       <div
@@ -111,7 +121,9 @@ export function HelpModal({ open, onClose }) {
         </button>
         <h2 className="text-xl font-extrabold">Cách chơi</h2>
         <p className="mt-2 text-sm leading-relaxed text-ink-muted">
-          Nghe một đoạn rất ngắn rồi đoán tên bài. Mỗi lần bỏ qua hoặc đoán sai sẽ được nghe dài hơn — nhưng điểm giảm dần.
+          {isFilm
+            ? 'Nghe một đoạn nhạc phim (OST) rồi đoán tên bộ phim. Mỗi lần bỏ qua hoặc đoán sai sẽ được nghe dài hơn — nhưng điểm giảm dần.'
+            : 'Nghe một đoạn rất ngắn rồi đoán tên bài. Mỗi lần bỏ qua hoặc đoán sai sẽ được nghe dài hơn — nhưng điểm giảm dần.'}
         </p>
         <div className="mt-4 grid grid-cols-6 gap-1 text-center text-[11px] font-semibold text-ink-muted">
           {STEPS.map((s, i) => (
@@ -122,17 +134,73 @@ export function HelpModal({ open, onClose }) {
           ))}
         </div>
         <ul className="mt-5 space-y-2.5">
-          {LEGEND.map((l) => (
+          {LEGEND[kind].map((l) => (
             <li key={l.text} className="flex items-center gap-3 text-sm">
               <span className={`h-4 w-4 rounded ${l.color}`} />
               {l.text}
             </li>
           ))}
         </ul>
+        {isFilm && (
+          <p className="mt-4 rounded-lg bg-white/[.04] px-3 py-2.5 text-[13px] leading-relaxed text-ink-muted">
+            <b className="text-ink">Gợi ý dần:</b> sau lần sai thứ 2 hiện <b className="text-ink">thể loại</b>, lần 3 hiện{' '}
+            <b className="text-ink">năm</b>, lần 4 hiện <b className="text-ink">đạo diễn</b> (bỏ qua cũng tính là một lần).
+          </p>
+        )}
         <button className="btn-primary mt-6 w-full" onClick={onClose}>
           Bắt đầu thôi
         </button>
       </div>
+    </div>
+  )
+}
+
+/** Hộp thoại dùng chung: bấm nền tối hoặc Esc để đóng */
+export function Modal({ open, onClose, title, children, wide = false }) {
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e) => e.key === 'Escape' && onClose()
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open, onClose])
+  if (!open) return null
+  return (
+    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        className={`panel relative max-h-[92vh] w-full animate-pop overflow-y-auto rounded-b-none p-5 sm:rounded-b-2xl sm:p-6 ${wide ? 'sm:max-w-lg' : 'sm:max-w-sm'}`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button className="icon-btn absolute right-3 top-3" onClick={onClose} aria-label="Đóng">
+          <IconX />
+        </button>
+        {title && <h2 className="pr-10 text-xl font-extrabold">{title}</h2>}
+        {children}
+      </div>
+    </div>
+  )
+}
+
+/** Nhóm nút chọn một (dùng cho số bài, độ khó…) */
+export function Segmented({ options, value, onChange, label }) {
+  return (
+    <div role="radiogroup" aria-label={label} className="grid gap-1 rounded-xl bg-night-950/70 p-1" style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
+      {options.map((o) => {
+        const active = o.value === value
+        return (
+          <button
+            key={o.value}
+            role="radio"
+            aria-checked={active}
+            onClick={() => onChange(o.value)}
+            className={`rounded-lg py-2 text-sm font-bold tabular-nums transition-colors ${active ? 'bg-night-600 text-ink shadow-sm' : 'text-ink-muted hover:text-ink'}`}
+          >
+            {o.label}
+          </button>
+        )
+      })}
     </div>
   )
 }

@@ -1,9 +1,10 @@
 import { useEffect, useMemo } from 'react'
 import { engine, useEngine } from '../lib/audioEngine'
 import { REVEAL_LISTEN_SECONDS, STEPS, fmtTime } from '../lib/constants'
+import { FILM_STATS_KEY } from '../lib/films'
 import { averageSeconds, getStats } from '../lib/game'
 import { normalize } from '../lib/search'
-import { IconArrowRight, IconExternal, IconFlag, IconPause, IconPlay, IconShare } from './icons'
+import { IconAlert, IconArrowRight, IconExternal, IconFlag, IconPause, IconPlay, IconShare } from './icons'
 import { Equalizer, RegionTag, Spinner } from './ui'
 
 const SQUARE = { correct: 'bg-good', skip: 'bg-white/25', wrong: 'bg-bad', artist: 'bg-warn' }
@@ -19,7 +20,7 @@ function Squares({ round }) {
   )
 }
 
-function Player({ song }) {
+function Player({ song, label }) {
   const a = useEngine()
   const loading = a.status === 'loading'
   const toggle = () => (a.playing ? engine.stop() : engine.playSegment(REVEAL_LISTEN_SECONDS))
@@ -44,6 +45,7 @@ function Player({ song }) {
         </span>
       </button>
       <div className="min-w-0 flex-1">
+        {label && <div className="text-[10px] font-bold uppercase tracking-wider text-coral">{label}</div>}
         <div className="truncate font-bold">{song.title}</div>
         <div className="truncate text-sm text-ink-muted">{song.artist}</div>
         <div className="mt-2.5 flex items-center gap-2.5">
@@ -99,10 +101,15 @@ function Distribution({ dist, current }) {
   )
 }
 
-export default function Reveal({ round, isLast, onNext, onShare, onEnd }) {
+export default function Reveal({ round, kind = 'song', isLast, onNext, onShare, onEnd, onReport, player }) {
   const { song, solvedAt } = round
-  // Thống kê RIÊNG cho bài hát này (mọi lần bạn từng gặp bài này, kể cả lần vừa chơi)
-  const dist = useMemo(() => getStats().perSong[song.id] ?? [0, 0, 0, 0, 0, 0, 0], [song.id])
+  const film = kind === 'film' ? song.film : null
+  const statId = film ? film.id : song.id
+  // Thống kê RIÊNG cho bài hát / bộ phim này (mọi lần bạn từng gặp, kể cả lần vừa chơi)
+  const dist = useMemo(
+    () => getStats(film ? FILM_STATS_KEY : undefined).perSong[statId] ?? [0, 0, 0, 0, 0, 0, 0],
+    [film, statId],
+  )
   const avg = averageSeconds(dist)
   const plays = dist.reduce((a, b) => a + b, 0)
   const wins = plays - dist[6]
@@ -117,25 +124,46 @@ export default function Reveal({ round, isLast, onNext, onShare, onEnd }) {
       <Squares round={round} />
 
       <div className="animate-rise text-center">
-        <p className="label">Bài hát là</p>
-        <h2 className="mt-2 text-balance text-2xl font-extrabold leading-tight sm:text-[28px]">{song.title}</h2>
-        <p className="mt-1 text-ink-muted">{song.artist}</p>
-        {song.originalTitle && normalize(song.originalTitle) !== normalize(song.title) && (
-          <p className="mt-0.5 text-sm text-ink-faint">{song.originalTitle}</p>
+        {film ? (
+          <>
+            <p className="label">Bộ phim là</p>
+            <h2 className="mt-2 text-balance text-2xl font-extrabold leading-tight sm:text-[28px]">{film.title}</h2>
+            {film.originalTitle && film.originalTitle.toLowerCase() !== film.title.toLowerCase() && (
+              <p className="mt-0.5 text-sm text-ink-faint">{film.originalTitle}</p>
+            )}
+            <p className="mt-1 text-ink-muted">
+              {film.year} · {film.type}
+              {film.directors.length > 0 && <> · Đạo diễn {film.directors.join(' & ')}</>}
+            </p>
+            <div className="mt-3 inline-flex items-center gap-2 rounded-lg border border-white/[.08] bg-white/[.04] px-2.5 py-1 text-xs text-ink-muted">
+              <span className="rounded-md bg-white/[.08] px-1.5 py-0.5 font-bold text-ink">OST</span>
+              {song.verifiedViews.replace(' views', '')} lượt xem
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="label">Bài hát là</p>
+            <h2 className="mt-2 text-balance text-2xl font-extrabold leading-tight sm:text-[28px]">{song.title}</h2>
+            <p className="mt-1 text-ink-muted">{song.artist}</p>
+            {song.originalTitle && normalize(song.originalTitle) !== normalize(song.title) && (
+              <p className="mt-0.5 text-sm text-ink-faint">{song.originalTitle}</p>
+            )}
+            <RegionTag song={song} className="mt-3" />
+          </>
         )}
-        <RegionTag song={song} className="mt-3" />
         <p className={`mt-4 text-base font-bold ${solvedAt == null ? 'text-bad' : 'text-good'}`}>
-          {solvedAt == null ? 'Lần này chưa đoán ra' : `Đoán đúng sau ${STEPS[solvedAt]} giây · +${round.points} điểm`}
+          {player && <span className="text-ink">{player}: </span>}
+          {solvedAt == null ? (player ? 'chưa đoán ra' : 'Lần này chưa đoán ra') : `${player ? 'đ' : 'Đ'}oán đúng sau ${STEPS[solvedAt]} giây · +${round.points} điểm`}
         </p>
       </div>
 
-      <Player song={song} />
+      <Player song={song} label={film ? 'Nhạc phim' : null} />
 
       <section className="panel w-full p-4">
         <div className="mb-4 grid grid-cols-3 text-center">
           {[
             ['Đoán ra sau', solvedAt == null ? '✕' : `${STEPS[solvedAt]}s`],
-            ['Trung bình bài này', avg == null ? '–' : `${avg.toFixed(1)}s`],
+            [film ? 'Trung bình phim này' : 'Trung bình bài này', avg == null ? '–' : `${avg.toFixed(1)}s`],
             ['Đoán đúng', `${wins}/${plays}`],
           ].map(([k, v], i) => (
             <div key={k} className={i ? 'border-l border-white/[.07]' : ''}>
@@ -144,7 +172,7 @@ export default function Reveal({ round, isLast, onNext, onShare, onEnd }) {
             </div>
           ))}
         </div>
-        <p className="mb-2 text-xs font-semibold text-ink-muted">Phân phối lượt đoán của bạn với bài này</p>
+        <p className="mb-2 text-xs font-semibold text-ink-muted">Phân phối lượt đoán của bạn với {film ? 'phim' : 'bài'} này</p>
         <Distribution dist={dist} current={solvedAt == null ? 6 : solvedAt} />
       </section>
 
@@ -156,11 +184,18 @@ export default function Reveal({ round, isLast, onNext, onShare, onEnd }) {
           {isLast ? 'Tổng kết' : 'Tiếp'} <IconArrowRight size={18} />
         </button>
       </div>
-      {!isLast && (
-        <button className="inline-flex items-center gap-2 text-sm font-semibold text-ink-faint hover:text-ink" onClick={onEnd}>
-          <IconFlag size={16} /> Kết thúc ván
-        </button>
-      )}
+      <div className="flex items-center gap-5">
+        {!isLast && (
+          <button className="inline-flex items-center gap-2 text-sm font-semibold text-ink-faint hover:text-ink" onClick={onEnd}>
+            <IconFlag size={16} /> Kết thúc ván
+          </button>
+        )}
+        {onReport && (
+          <button className="inline-flex items-center gap-2 text-sm font-semibold text-ink-faint hover:text-ink" onClick={onReport}>
+            <IconAlert size={16} /> Báo lỗi {film ? 'phim' : 'bài'} này
+          </button>
+        )}
+      </div>
     </main>
   )
 }

@@ -13,16 +13,33 @@ export const songsOf = (regions) => {
   return songs.filter((s) => set.has(s.region))
 }
 
+/* ---------- độ khó ---------- */
+// Dễ: 40% bài/phim nổi tiếng nhất của TỪNG khu vực · Khó: 50% ít lượt xem hơn · Thường: tất cả.
+// So sánh trong từng khu vực vì lượt xem V-Pop và K-Pop/US-UK chênh nhau rất xa.
+export const DIFFICULTIES = [
+  { key: 'easy', label: 'Dễ', note: 'Toàn bài/phim nổi tiếng nhất' },
+  { key: 'normal', label: 'Thường', note: 'Trộn tất cả' },
+  { key: 'hard', label: 'Khó', note: 'Bài/phim ít lượt xem hơn' },
+]
+export const toDifficulty = (d) => (DIFFICULTIES.some((x) => x.key === d) ? d : 'normal')
+/** Lọc một danh sách cùng khu vực theo độ khó; `views` lấy lượt xem của từng phần tử */
+export function byDifficulty(list, diff, views = (x) => x.viewCount) {
+  if (diff !== 'easy' && diff !== 'hard') return list
+  const sorted = [...list].sort((a, b) => views(b) - views(a))
+  const cut = diff === 'easy' ? Math.max(1, Math.ceil(sorted.length * 0.4)) : Math.floor(sorted.length * 0.5)
+  return diff === 'easy' ? sorted.slice(0, cut) : sorted.slice(cut)
+}
+
 /** Khóa ổn định cho một tổ hợp khu vực (dùng cho Bài hôm nay) */
 export const regionsKey = (regions) => toRegionList(regions).join('+')
 
 /* ---------- random ---------- */
-function hashString(str) {
+export function hashString(str) {
   let h = 2166136261
   for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 16777619)
   return h >>> 0
 }
-function mulberry32(seed) {
+export function mulberry32(seed) {
   return () => {
     seed |= 0
     seed = (seed + 0x6d2b79f5) | 0
@@ -31,7 +48,7 @@ function mulberry32(seed) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296
   }
 }
-const shuffle = (arr, rnd = Math.random) => {
+export const shuffle = (arr, rnd = Math.random) => {
   const a = [...arr]
   for (let i = a.length - 1; i > 0; i--) {
     const j = Math.floor(rnd() * (i + 1))
@@ -97,7 +114,7 @@ export function pickDaily(regions) {
  * - Một ván không có 2 bài cùng ca sĩ chính; tránh các bài vừa nghe gần đây.
  *   (Nếu kho khu vực quá ít thì nới dần các điều kiện này.)
  */
-export function pickMatch(regions, n = 5) {
+export function pickMatch(regions, n = 5, diff = 'normal') {
   const keys = shuffle(toRegionList(regions))
   const recent = new Set(load('dn_recent', []))
   const picked = []
@@ -109,7 +126,7 @@ export function pickMatch(regions, n = 5) {
     () => true,
   ]
   for (let i = 0; i < n; i++) {
-    const pool = songsOf(keys[i % keys.length]).filter((s) => !usedIds.has(s.id))
+    const pool = byDifficulty(songsOf(keys[i % keys.length]), diff).filter((s) => !usedIds.has(s.id))
     let cands = []
     for (const ok of tiers) {
       cands = pool.filter(ok)
@@ -124,6 +141,18 @@ export function pickMatch(regions, n = 5) {
   save('dn_recent', [...picked.map((s) => s.id), ...recent].slice(0, 120))
   return shuffle(picked)
 }
+
+/** Ván theo chủ đề: rút ngẫu nhiên n bài trong danh sách cho sẵn (ưu tiên bài chưa nghe gần đây) */
+export function pickFromList(list, n) {
+  const recent = new Set(load('dn_recent', []))
+  const fresh = shuffle(list.filter((s) => !recent.has(s.id)))
+  const old = shuffle(list.filter((s) => recent.has(s.id)))
+  const picked = [...fresh, ...old].slice(0, n)
+  save('dn_recent', [...picked.map((s) => s.id), ...recent].slice(0, 120))
+  return shuffle(picked)
+}
+
+export const songById = (id) => songs.find((s) => s.id === id)
 
 /* ---------- localStorage ---------- */
 export function load(key, fallback) {
@@ -143,17 +172,17 @@ export function save(key, value) {
 }
 
 /** Phân phối lượt đoán: index 0..5 = 1s..16s, index 6 = X (không đoán ra) */
-export function recordStat(song, solvedAt) {
+export function recordStat(song, solvedAt, key = 'dn_stats') {
   const slot = solvedAt == null ? 6 : solvedAt
-  const stats = load('dn_stats', { dist: [0, 0, 0, 0, 0, 0, 0], perSong: {} })
+  const stats = load(key, { dist: [0, 0, 0, 0, 0, 0, 0], perSong: {} })
   stats.dist[slot] += 1
   const ps = stats.perSong[song.id] ?? [0, 0, 0, 0, 0, 0, 0]
   ps[slot] += 1
   stats.perSong[song.id] = ps
-  save('dn_stats', stats)
+  save(key, stats)
   return stats
 }
-export const getStats = () => load('dn_stats', { dist: [0, 0, 0, 0, 0, 0, 0], perSong: {} })
+export const getStats = (key = 'dn_stats') => load(key, { dist: [0, 0, 0, 0, 0, 0, 0], perSong: {} })
 
 export function averageSeconds(dist) {
   let n = 0
@@ -196,8 +225,15 @@ export function emojiRow(round) {
   }).join('')
 }
 
-export function shareText({ rounds, score, mode }) {
-  const head = mode === 'daily' ? `🎵 Đoán Nhạc – Bài hôm nay ${todayKey()}` : `🎵 Đoán Nhạc – ${score} điểm`
+export function shareText({ rounds, score, mode, kind = 'song' }) {
+  const film = kind === 'film'
+  const head = film
+    ? mode === 'daily'
+      ? `🎬 Đoán Phim – Phim hôm nay ${todayKey()}`
+      : `🎬 Đoán Phim qua OST – ${score} điểm`
+    : mode === 'daily'
+      ? `🎵 Đoán Nhạc – Bài hôm nay ${todayKey()}`
+      : `🎵 Đoán Nhạc – ${score} điểm`
   const lines = rounds.map((r) => {
     const res = r.solvedAt == null ? '❌' : `🔊 ${STEPS[r.solvedAt]}s`
     return `${emojiRow(r)} ${res}`
@@ -206,7 +242,7 @@ export function shareText({ rounds, score, mode }) {
   const url = typeof window !== 'undefined' && /^https?:$/.test(window.location.protocol) && !/^(localhost|127\.)/.test(window.location.hostname)
     ? window.location.origin + window.location.pathname
     : ''
-  return [head, ...lines, '', 'Nghe 1 giây là biết bài gì? ♪', url].filter((l, i, arr) => l || i < arr.length - 1).join('\n')
+  return [head, ...lines, '', film ? 'Nghe nhạc phim 1 giây là biết phim gì? 🎬' : 'Nghe 1 giây là biết bài gì? ♪', url].filter((l, i, arr) => l || i < arr.length - 1).join('\n')
 }
 
 export const pointsFor = (stepIndex) => POINTS[stepIndex] ?? 0
