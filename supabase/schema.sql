@@ -10,6 +10,8 @@ language sql immutable as $$
     when '3' then 40 when '4' then 25 when '5' then 15 else 0 end), 0)::int
   from regexp_split_to_table(r, '') as c
 $$;
+-- ràng buộc score_matches gọi hàm này khi khách gửi điểm
+grant execute on function public.points_of(text) to anon, authenticated;
 
 create table if not exists public.scores (
   id          bigint generated always as identity primary key,
@@ -40,9 +42,16 @@ create policy "ai cũng xem được bảng xếp hạng" on public.scores
 drop policy if exists "gửi điểm của hôm nay" on public.scores;
 create policy "gửi điểm của hôm nay" on public.scores
   for insert to anon, authenticated
-  with check (day = (now() at time zone 'Asia/Ho_Chi_Minh')::date);
+  with check (
+    day = (now() at time zone 'Asia/Ho_Chi_Minh')::date
+    -- không cho tự đặt created_at (vd. năm 2099 để nằm mãi trên bảng "7 ngày qua")
+    and created_at between now() - interval '5 minutes' and now() + interval '5 minutes'
+  );
 
+-- Quyền: chỉ cấp đúng thứ cần (không phụ thuộc tuỳ chọn "Grant API access to new tables automatically")
+revoke all on public.scores from anon, authenticated;
 grant select, insert on public.scores to anon, authenticated;
+grant select, delete on public.scores to service_role; -- quản lý bảng điểm bằng khoá service_role
 
 -- Báo lỗi bài / phim: ai cũng gửi được nhưng KHÔNG ai đọc được bằng khoá anon
 -- (xem trong Supabase → Table Editor → reports, hoặc qua báo cáo hằng tuần trên GitHub).
@@ -64,4 +73,7 @@ drop policy if exists "gửi báo lỗi" on public.reports;
 create policy "gửi báo lỗi" on public.reports
   for insert to anon, authenticated with check (status = 'open');
 
+revoke all on public.reports from anon, authenticated;
 grant insert on public.reports to anon, authenticated;
+-- GitHub Actions (scripts/check_videos.mjs, khoá service_role) đọc báo lỗi và đổi trạng thái
+grant select, update on public.reports to service_role;

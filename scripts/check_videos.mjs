@@ -81,7 +81,7 @@ async function openReports() {
   const res = await fetch(`${SB_URL}/rest/v1/reports?select=*&status=eq.open&order=created_at.desc&limit=100`, {
     headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}` },
   })
-  if (!res.ok) return null
+  if (!res.ok) throw new Error(`Supabase ${res.status}: ${(await res.text()).slice(0, 200)}`)
   return res.json()
 }
 
@@ -93,7 +93,12 @@ const details = await apiDetails(unique.map((x) => x.id)).catch((e) => {
   console.warn(String(e))
   return new Map()
 })
-const reports = await openReports().catch(() => null)
+let reportsError = ''
+const reports = await openReports().catch((e) => {
+  reportsError = String(e?.message ?? e)
+  console.warn(`Không đọc được báo lỗi từ Supabase — ${reportsError}`)
+  return null
+})
 
 const problems = []
 unique.forEach((x, i) => {
@@ -137,6 +142,15 @@ if (reports) {
       lines.push(`| ${r.created_at.slice(0, 10)} | ${(r.title || r.item_id).replace(/\|/g, '/')} (\`${r.item_id}\`) | ${r.reason} | ${(r.note || '').replace(/\n/g, ' ').replace(/\|/g, '/')} |`)
     lines.push('', 'Xử lý xong thì đổi cột `status` của báo lỗi thành `done` trong Supabase → Table Editor → reports.')
   }
+} else if (reportsError) {
+  lines.push(
+    '',
+    `### ⚠️ Không đọc được báo lỗi từ người chơi`,
+    '',
+    `\`${reportsError.replace(/`/g, "'").replace(/\n/g, ' ')}\``,
+    '',
+    'Kiểm tra secret `SUPABASE_SERVICE_KEY` (khoá service_role dạng `eyJ…`) và quyền `select` của `service_role` trên bảng `reports` (xem `supabase/schema.sql`).',
+  )
 }
 writeFileSync(out, lines.join('\n') + '\n')
 const count = hard.length + (reports?.length ?? 0)
